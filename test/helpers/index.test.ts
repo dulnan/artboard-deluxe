@@ -11,6 +11,7 @@ import {
   withDefault,
   parseEdges,
   asValidNumber,
+  isFiniteNumber,
   withPrecision,
   adjustScaleForPrecision,
 } from '~/helpers/index'
@@ -233,6 +234,15 @@ describe('parseEdges', () => {
     expect(parseEdges()).toEqual({ top: 0, right: 0, bottom: 0, left: 0 })
   })
 
+  it('returns the default for NaN', () => {
+    expect(parseEdges(NaN, 5)).toEqual({
+      top: 5,
+      right: 5,
+      bottom: 5,
+      left: 5,
+    })
+  })
+
   it('fills missing edge values with default', () => {
     expect(parseEdges({ top: 10, left: 20 }, 0)).toEqual({
       top: 10,
@@ -267,6 +277,12 @@ describe('asValidNumber', () => {
 
   it('returns default for NaN', () => {
     expect(asValidNumber(NaN, 5)).toBe(5)
+  })
+
+  it('returns default for Infinity and -Infinity', () => {
+    expect(asValidNumber(Infinity, 5)).toBe(5)
+    expect(asValidNumber(-Infinity, 5)).toBe(5)
+    expect(asValidNumber('Infinity', 5)).toBe(5)
   })
 
   it('parses a string to number', () => {
@@ -307,5 +323,21 @@ describe('adjustScaleForPrecision', () => {
     const result = adjustScaleForPrecision(100, 1.03, 10)
     // 100 * 1.03 = 103, Math.round(103/10)*10 = 100, so 100/100 = 1.0
     expect(result).toBeCloseTo(1.0)
+  })
+})
+
+describe('isFiniteNumber', () => {
+  it('returns true for finite numbers', () => {
+    expect(isFiniteNumber(0)).toBe(true)
+    expect(isFiniteNumber(-1.5)).toBe(true)
+  })
+
+  it('returns false for NaN, Infinity and non-numbers', () => {
+    expect(isFiniteNumber(NaN)).toBe(false)
+    expect(isFiniteNumber(Infinity)).toBe(false)
+    expect(isFiniteNumber(-Infinity)).toBe(false)
+    expect(isFiniteNumber('1')).toBe(false)
+    expect(isFiniteNumber(null)).toBe(false)
+    expect(isFiniteNumber(undefined)).toBe(false)
   })
 })

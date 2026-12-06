@@ -156,6 +156,9 @@ export type ArtboardOptions = {
   /**
    * The initial offset.
    *
+   * Values that are not finite (NaN, Infinity) fall back to an offset of 0
+   * and a scale of 1.
+   *
    * @example
    * ```typescript
    * {
@@ -554,6 +557,9 @@ export type Artboard = {
   /**
    * Get the current applied scale of the artboard.
    *
+   * The scale is always finite: the artboard ignores values that are not
+   * finite and stops an animation or momentum that would produce one.
+   *
    * @returns The current applied scale of the artboard.
    */
   getScale(): number
@@ -568,6 +574,9 @@ export type Artboard = {
 
   /**
    * Get the current applied offset of the artboard.
+   *
+   * The offset is always finite: the artboard ignores values that are not
+   * finite and stops an animation or momentum that would produce one.
    *
    * @returns The offset.
    */
@@ -865,6 +874,8 @@ export type Artboard = {
   /**
    * Set the scale of the artboard.
    *
+   * A scale that is not finite (NaN, Infinity) is ignored.
+   *
    * @param newScale - The new scale to set.
    * @param immediate - If true, the scale is applied immediately.
    */
@@ -886,6 +897,8 @@ export type Artboard = {
 
   /**
    * Set the offset.
+   *
+   * An axis whose value is not finite (NaN, Infinity) keeps its current offset.
    *
    * @param providedX - The new x offset.
    * @param providedY - The new y offset.
@@ -955,6 +968,8 @@ export type Artboard = {
    *
    * When using the dom plugin, the artboard size is already set and updated automatically.
    * Without the plugin (e.g. when using a canvas) it's expected to set the size manually.
+   *
+   * A size that is not finite (NaN, Infinity) is ignored.
    */
   setArtboardSize(width: number, height: number): void
 

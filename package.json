@@ -1,6 +1,6 @@
 {
   "name": "artboard-deluxe",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Touch-friendly draggable artboard",
   "files": [
     "dist"

@@ -287,11 +287,12 @@ export function withDefault(
  */
 export function parseEdges(v?: Partial<Edge> | number, defaultValue = 0): Edge {
   if (typeof v === 'number') {
+    const value = withDefault(v, defaultValue)
     return {
-      top: v,
-      right: v,
-      bottom: v,
-      left: v,
+      top: value,
+      right: value,
+      bottom: value,
+      left: value,
     }
   }
 
@@ -326,9 +327,16 @@ export function asValidNumber(
     return asValidNumber(parseFloat(value), defaultValue)
   }
 
-  if (Number.isNaN(value)) {
+  if (!Number.isFinite(value)) {
     return defaultValue
   }
 
   return value
+}
+
+/**
+ * Whether the value is a number that is not NaN or Infinity.
+ */
+export function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
 }

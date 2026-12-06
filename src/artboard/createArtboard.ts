@@ -3,6 +3,7 @@ import {
   calculateCenterPosition,
   clamp,
   dampenRelative,
+  isFiniteNumber,
   limitOffset,
   parseEdges,
 } from './../helpers'
@@ -322,6 +323,10 @@ export function createArtboard(
 
     const boundaries = getBoundaries()
 
+    const previousX = state.offset.x
+    const previousY = state.offset.y
+    const previousScale = state.scale
+
     if (state.interaction === 'momentum') {
       const shouldStop = applyMomentum(state, currentTime, boundaries)
       if (shouldStop) {
@@ -342,6 +347,22 @@ export function createArtboard(
       if (isFinished) {
         state.animation = null
       }
+    }
+
+    // A momentum or animation with a target or velocity that is not finite
+    // (e.g. NaN) produced an invalid state: undo the step and stop it.
+    if (
+      !Number.isFinite(state.offset.x) ||
+      !Number.isFinite(state.offset.y) ||
+      !Number.isFinite(state.scale)
+    ) {
+      state.offset.x = previousX
+      state.offset.y = previousY
+      state.scale = previousScale
+      state.animation = null
+      state.momentum = null
+      state.scaleVelocity = null
+      setInteraction('none')
     }
 
     const ctx: ArtboardLoopContext = {
@@ -649,16 +670,20 @@ export function createArtboard(
   }
 
   function setScale(newScale: number, immediate?: boolean) {
-    if (immediate) {
-      state.scale = constrainScale(newScale)
-    } else {
-      state.scale = dampenRelative(
-        newScale,
-        options.minScale,
-        options.maxScale,
-        0.9,
-      )
+    // Ignore values that are not finite (e.g. NaN from a division by zero).
+    if (!Number.isFinite(newScale)) {
+      return
     }
+
+    const scale = immediate
+      ? constrainScale(newScale)
+      : dampenRelative(newScale, options.minScale, options.maxScale, 0.9)
+
+    if (!Number.isFinite(scale)) {
+      return
+    }
+
+    state.scale = scale
     requestFrame()
   }
 
@@ -678,27 +703,33 @@ export function createArtboard(
     const direction = options.direction
     const setX = direction === 'both' || direction === 'horizontal'
     const setY = direction === 'both' || direction === 'vertical'
-    const x = typeof providedX === 'number' && setX ? providedX : state.offset.x
-    const y = typeof providedY === 'number' && setY ? providedY : state.offset.y
+    // Values that are not finite (e.g. NaN) keep the current offset.
+    const x = isFiniteNumber(providedX) && setX ? providedX : state.offset.x
+    const y = isFiniteNumber(providedY) && setY ? providedY : state.offset.y
     const boundaries = getBoundaries()
 
-    if (immediate) {
-      const limited = limitOffset(x, y, boundaries)
-      state.offset.x = limited.x
-      state.offset.y = limited.y
-    } else {
-      state.offset.x = dampenRelative(
-        x,
-        boundaries.xMin,
-        boundaries.xMax,
-        options.springDamping,
-      )
-      state.offset.y = dampenRelative(
-        y,
-        boundaries.yMin,
-        boundaries.yMax,
-        options.springDamping,
-      )
+    const newOffset = immediate
+      ? limitOffset(x, y, boundaries)
+      : {
+          x: dampenRelative(
+            x,
+            boundaries.xMin,
+            boundaries.xMax,
+            options.springDamping,
+          ),
+          y: dampenRelative(
+            y,
+            boundaries.yMin,
+            boundaries.yMax,
+            options.springDamping,
+          ),
+        }
+
+    if (Number.isFinite(newOffset.x)) {
+      state.offset.x = newOffset.x
+    }
+    if (Number.isFinite(newOffset.y)) {
+      state.offset.y = newOffset.y
     }
     requestFrame()
   }
@@ -968,6 +999,11 @@ export function createArtboard(
   }
 
   function setArtboardSize(width: number, height: number) {
+    // A size that is not finite would make the boundaries invalid.
+    if (!Number.isFinite(width) || !Number.isFinite(height)) {
+      return
+    }
+
     if (!state.artboardSize) {
       state.artboardSize = {
         width: 0,
