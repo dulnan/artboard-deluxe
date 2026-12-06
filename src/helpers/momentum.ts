@@ -40,7 +40,10 @@ export function applyMomentum(
   const vxDone = Math.abs(state.momentum.x) < 2
   const vyDone = Math.abs(state.momentum.y) < 2
 
-  if (!vxDone) {
+  // Keep pulling an axis back while it is out of bounds, even when its
+  // velocity is already below the threshold. Otherwise the offset stays a few
+  // pixels outside the boundaries and the momentum never finishes.
+  if (!vxDone || !(inLeft && inRight)) {
     state.offset.x = dampen(
       state.offset.x + state.momentum.x * deltaTime,
       boundaries.xMin,
@@ -49,7 +52,7 @@ export function applyMomentum(
     )
   }
 
-  if (!vyDone) {
+  if (!vyDone || !(inTop && inBottom)) {
     state.offset.y = dampen(
       state.offset.y + state.momentum.y * deltaTime,
       boundaries.yMin,
