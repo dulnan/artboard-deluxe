@@ -48,8 +48,8 @@ exclusively done by the plugins, such as [touch()](/plugins/touch) or
 ## ResizeObserver
 
 When the artboard is initialised, it will observe the size of the provided root
-element. The size is initially set immediately, afterwards the ResizeObserver
-callbacks are debounced for performance reasons.
+element. Size changes are applied in the ResizeObserver callback, so the new
+size is available on the next animation frame.
 
 When the size changes, the state of the artboard is recalculated. If the new
 state results in an invalid offset it will be adjusted to the nearest possible

@@ -119,33 +119,18 @@ export function createArtboard(
     Element,
     ObserverSizeChangeCallback<Element>
   >()
-  let resizeTimeout: number | null = null
-  let init = true
 
-  /** The ResizeObserver instance. */
+  /**
+   * The ResizeObserver instance.
+   *
+   * Entries are handled immediately: the observer already fires at most once
+   * per frame and only contains the elements whose size changed in that frame.
+   */
   const resizeObserver = new ResizeObserver(function (entries) {
     if (import.meta.dev) {
-      console.log('Resize Observer called')
+      console.log('handleResize', entries)
     }
-
-    // Run the observer initially.
-    if (init) {
-      init = false
-      handleResize(entries)
-      return
-    }
-
-    if (resizeTimeout) {
-      window.clearTimeout(resizeTimeout)
-    }
-
-    // Debounce the callback.
-    resizeTimeout = window.setTimeout(function () {
-      if (import.meta.dev) {
-        console.log('handleResize', entries)
-      }
-      handleResize(entries)
-    }, 300)
+    handleResize(entries)
   })
 
   function observeSizeChange<T extends Element>(
