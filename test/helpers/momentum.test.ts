@@ -71,14 +71,15 @@ function simulateMomentum(
   >,
   boundaries: Boundaries,
 ): { state: ArtboardState; activeFrames: number } {
-  const deltaTime = 1 / fps
+  // Loop timestamps are in milliseconds, like the requestAnimationFrame time.
+  const frameDuration = 1000 / fps
   const state = createState(initialState)
   let currentTime = state.lastLoopTimestamp
   let activeFrames = 0
 
   const totalFrames = Math.round(durationSeconds * fps)
   for (let i = 0; i < totalFrames; i++) {
-    currentTime += deltaTime
+    currentTime += frameDuration
     const done = applyMomentum(state, currentTime, boundaries)
     state.lastLoopTimestamp = currentTime
     if (!done) {
@@ -106,14 +107,15 @@ function simulateScaleMomentum(
   minScale: number,
   maxScale: number,
 ): { state: ArtboardState; activeFrames: number } {
-  const deltaTime = 1 / fps
+  // Loop timestamps are in milliseconds, like the requestAnimationFrame time.
+  const frameDuration = 1000 / fps
   const state = createState(initialState)
   let currentTime = state.lastLoopTimestamp
   let activeFrames = 0
 
   const totalFrames = Math.round(durationSeconds * fps)
   for (let i = 0; i < totalFrames; i++) {
-    currentTime += deltaTime
+    currentTime += frameDuration
     const done = applyScaleMomentum(state, currentTime, minScale, maxScale)
     state.lastLoopTimestamp = currentTime
     if (!done) {
@@ -129,7 +131,7 @@ function simulateScaleMomentum(
 const FPS_VALUES = [30, 60, 120]
 
 describe('applyMomentum', () => {
-  it('final offset is frame-rate independent with wide boundaries', () => {
+  it('travels the same distance at every frame rate', () => {
     const results = FPS_VALUES.map((fps) =>
       simulateMomentum(
         fps,
@@ -143,29 +145,42 @@ describe('applyMomentum', () => {
       ),
     )
 
-    const offsets = results.map((r) => r.state.offset)
-
-    // All fps results should be within 2% of each other.
-    for (let i = 1; i < offsets.length; i++) {
-      const ref = offsets[0]!
-      const cur = offsets[i]!
-      expect(cur.x).toBeCloseTo(ref.x, -1)
-      expect(cur.y).toBeCloseTo(ref.y, -1)
-      // Relative tolerance: within 2%.
-      if (Math.abs(ref.x) > 1) {
-        expect(Math.abs(cur.x - ref.x) / Math.abs(ref.x)).toBeLessThan(0.02)
-      }
-      if (Math.abs(ref.y) > 1) {
-        expect(Math.abs(cur.y - ref.y) / Math.abs(ref.y)).toBeLessThan(0.02)
-      }
+    // A velocity v that decays by 0.95 per 1/60s travels
+    // v * (1 - 0.95^(60 * t)) / (-60 * ln(0.95)) within t seconds:
+    // 324.24px for 1000px/s after 2s.
+    for (const { state } of results) {
+      expect(state.offset.x).toBeCloseTo(324.24, 1)
+      expect(state.offset.y).toBeCloseTo(162.12, 1)
     }
   })
 
-  it('final offset is frame-rate independent with tight boundaries (dampening)', () => {
+  it('pulls an overshoot back at the same speed at every frame rate', () => {
+    // 60px past xMax, with the momentum animateToBoundary() sets.
     const results = FPS_VALUES.map((fps) =>
       simulateMomentum(
         fps,
-        2,
+        0.1,
+        {
+          offset: { x: 160, y: 0 },
+          momentum: { x: 60, y: 0, deceleration: 0.95 },
+          lastLoopTimestamp: 0,
+        },
+        TIGHT_BOUNDARIES,
+      ),
+    )
+
+    // Outside the boundaries, velocity and overshoot both decay by 0.85 per
+    // 1/60s: (60 + 60 * 0.1) * 0.85^6 = 24.89px overshoot after 100ms.
+    for (const { state } of results) {
+      expect(state.offset.x).toBeCloseTo(124.89, 1)
+    }
+  })
+
+  it('settles at the same time at every frame rate after a fling into the edge', () => {
+    const results = FPS_VALUES.map((fps) =>
+      simulateMomentum(
+        fps,
+        3,
         {
           offset: { x: 0, y: 0 },
           momentum: { x: 1000, y: 500, deceleration: 0.95 },
@@ -175,18 +190,15 @@ describe('applyMomentum', () => {
       ),
     )
 
-    const offsets = results.map((r) => r.state.offset)
+    const durations = results.map((r, i) => r.activeFrames / FPS_VALUES[i]!)
+    for (const duration of durations) {
+      expect(duration).toBeLessThan(3)
+      expect(Math.abs(duration - durations[1]!)).toBeLessThan(0.05)
+    }
 
-    for (let i = 1; i < offsets.length; i++) {
-      const ref = offsets[0]!
-      const cur = offsets[i]!
-      // With dampening the tolerance is slightly wider but still consistent.
-      if (Math.abs(ref.x) > 1) {
-        expect(Math.abs(cur.x - ref.x) / Math.abs(ref.x)).toBeLessThan(0.05)
-      }
-      if (Math.abs(ref.y) > 1) {
-        expect(Math.abs(cur.y - ref.y) / Math.abs(ref.y)).toBeLessThan(0.05)
-      }
+    for (const { state } of results) {
+      expect(state.offset.x).toBeLessThanOrEqual(TIGHT_BOUNDARIES.xMax + 1.5)
+      expect(state.offset.y).toBeLessThanOrEqual(TIGHT_BOUNDARIES.yMax + 1.5)
     }
   })
 
@@ -231,11 +243,12 @@ describe('applyMomentum', () => {
 })
 
 describe('applyScaleMomentum', () => {
-  it('final scale and offset are frame-rate independent', () => {
+  it('moves scale and offset towards the target independent of the frame rate', () => {
+    // 100ms is a whole number of frames at 30, 60 and 120fps.
     const results = FPS_VALUES.map((fps) =>
       simulateScaleMomentum(
         fps,
-        2,
+        0.1,
         {
           offset: { x: 100, y: 100 },
           scale: 1,
@@ -247,25 +260,20 @@ describe('applyScaleMomentum', () => {
       ),
     )
 
-    const states = results.map((r) => r.state)
-
-    for (let i = 1; i < states.length; i++) {
-      const ref = states[0]!
-      const cur = states[i]!
-      // Scale should converge to the same value.
-      expect(cur.scale).toBeCloseTo(ref.scale, 1)
-      // Offsets should converge to the same values.
-      expect(cur.offset.x).toBeCloseTo(ref.offset.x, 0)
-      expect(cur.offset.y).toBeCloseTo(ref.offset.y, 0)
+    // At 60fps the remaining distance shrinks by 0.91 per frame:
+    // 0.91^6 = 0.5679 of the distance is left after 100ms.
+    for (const { state } of results) {
+      expect(state.scale).toBeCloseTo(1.4321, 3)
+      expect(state.offset.x).toBeCloseTo(143.21, 1)
+      expect(state.offset.y).toBeCloseTo(143.21, 1)
     }
   })
 
-  it('max scale decay is frame-rate independent', () => {
-    const maxScale = 3
+  it('decays a target scale above maxScale independent of the frame rate', () => {
     const results = FPS_VALUES.map((fps) =>
       simulateScaleMomentum(
         fps,
-        2,
+        0.1,
         {
           offset: { x: 0, y: 0 },
           scale: 5,
@@ -273,21 +281,13 @@ describe('applyScaleMomentum', () => {
           lastLoopTimestamp: 0,
         },
         0.1,
-        maxScale,
+        3,
       ),
     )
 
-    const scales = results.map(
-      (r) => r.state.scaleVelocity?.scale ?? r.state.scale,
-    )
-
-    // All should decay to similar values.
-    for (let i = 1; i < scales.length; i++) {
-      const ref = scales[0]!
-      const cur = scales[i]!
-      if (Math.abs(ref) > 0.01) {
-        expect(Math.abs(cur - ref) / Math.abs(ref)).toBeLessThan(0.02)
-      }
+    // At 60fps the target scale shrinks by 0.95 per frame: 5 * 0.95^6.
+    for (const { state } of results) {
+      expect(state.scaleVelocity?.scale).toBeCloseTo(3.6755, 3)
     }
   })
 

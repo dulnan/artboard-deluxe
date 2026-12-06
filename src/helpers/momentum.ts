@@ -2,6 +2,80 @@ import { dampen, lerp } from '.'
 import type { ArtboardState } from '../types'
 import type { Boundaries } from '../types/geometry'
 
+/** Deceleration per 1/60s while an axis is outside the boundaries. */
+const OVERSCROLL_DECELERATION = 0.85
+
+/** How far an offset may be outside the boundaries to count as inside. */
+const BOUNDARY_TOLERANCE = 1.5
+
+/** Below this velocity (px/s) the momentum of an axis is finished. */
+const MIN_VELOCITY = 2
+
+/**
+ * The distance travelled within `deltaTime` seconds by a velocity that decays
+ * by `deceleration` per 1/60s.
+ *
+ * Integrating the decay (instead of moving by the velocity of the frame) makes
+ * the distance independent of the frame rate.
+ */
+function decayingDistance(
+  velocity: number,
+  deceleration: number,
+  deltaTime: number,
+): number {
+  if (deceleration >= 1) {
+    return velocity * deltaTime
+  }
+  if (deceleration <= 0) {
+    return 0
+  }
+  const rate = -60 * Math.log(deceleration)
+  return (velocity * (1 - Math.pow(deceleration, deltaTime * 60))) / rate
+}
+
+/**
+ * Advances one axis by `deltaTime` seconds.
+ *
+ * Inside the boundaries the velocity decays by `deceleration` per 1/60s.
+ * Outside, the velocity and the overshoot both decay by
+ * OVERSCROLL_DECELERATION per 1/60s, which pulls the axis back.
+ *
+ * @returns The new offset and velocity.
+ */
+function advanceAxis(
+  offset: number,
+  velocity: number,
+  min: number,
+  max: number,
+  deceleration: number,
+  deltaTime: number,
+): [number, number] {
+  const frames = deltaTime * 60
+
+  if (offset - max > BOUNDARY_TOLERANCE || offset - min < -BOUNDARY_TOLERANCE) {
+    // Exact solution for an overshoot o pushed by a velocity v, where both
+    // decay at the same rate: o(t) = (o + v * t) * decay(t).
+    const bound = offset > max ? max : min
+    const decay = Math.pow(OVERSCROLL_DECELERATION, frames)
+    return [
+      bound + (offset - bound + velocity * deltaTime) * decay,
+      velocity * decay,
+    ]
+  }
+
+  const decay = Math.pow(Math.max(deceleration, 0), frames)
+  const newOffset = offset + decayingDistance(velocity, deceleration, deltaTime)
+
+  // Crossing a boundary in this frame dampens the overshoot.
+  return [dampen(newOffset, min, max, decay), velocity * decay]
+}
+
+function isWithinBoundaries(offset: number, min: number, max: number) {
+  return (
+    offset - min >= -BOUNDARY_TOLERANCE && offset - max <= BOUNDARY_TOLERANCE
+  )
+}
+
 /**
  * Applies the momentum.
  *
@@ -22,48 +96,49 @@ export function applyMomentum(
     return true
   }
 
-  const inLeft = state.offset.x - boundaries.xMin >= -1.5
-  const inRight = state.offset.x - boundaries.xMax <= 1.5
-  const inTop = state.offset.y - boundaries.yMin >= -1.5
-  const inBottom = state.offset.y - boundaries.yMax <= 1.5
+  const inBoundsX = isWithinBoundaries(
+    state.offset.x,
+    boundaries.xMin,
+    boundaries.xMax,
+  )
+  const inBoundsY = isWithinBoundaries(
+    state.offset.y,
+    boundaries.yMin,
+    boundaries.yMax,
+  )
 
   const deceleration = state.momentum.deceleration
 
-  const appliedDecelerationX = inLeft && inRight ? deceleration : 0.85
-  const appliedDecelerationY = inTop && inBottom ? deceleration : 0.85
+  const [x, velocityX] = advanceAxis(
+    state.offset.x,
+    state.momentum.x,
+    boundaries.xMin,
+    boundaries.xMax,
+    deceleration,
+    deltaTime,
+  )
+  const [y, velocityY] = advanceAxis(
+    state.offset.y,
+    state.momentum.y,
+    boundaries.yMin,
+    boundaries.yMax,
+    deceleration,
+    deltaTime,
+  )
 
-  // Apply velocity decay (normalized to 60fps).
-  const dtFactor = deltaTime * 60
-  state.momentum.x *= Math.pow(appliedDecelerationX, dtFactor)
-  state.momentum.y *= Math.pow(appliedDecelerationY, dtFactor)
-
-  const vxDone = Math.abs(state.momentum.x) < 2
-  const vyDone = Math.abs(state.momentum.y) < 2
-
-  // Keep pulling an axis back while it is out of bounds, even when its
-  // velocity is already below the threshold. Otherwise the offset stays a few
-  // pixels outside the boundaries and the momentum never finishes.
-  if (!vxDone || !(inLeft && inRight)) {
-    state.offset.x = dampen(
-      state.offset.x + state.momentum.x * deltaTime,
-      boundaries.xMin,
-      boundaries.xMax,
-      appliedDecelerationX,
-    )
-  }
-
-  if (!vyDone || !(inTop && inBottom)) {
-    state.offset.y = dampen(
-      state.offset.y + state.momentum.y * deltaTime,
-      boundaries.yMin,
-      boundaries.yMax,
-      appliedDecelerationY,
-    )
-  }
+  state.offset.x = x
+  state.offset.y = y
+  state.momentum.x = velocityX
+  state.momentum.y = velocityY
 
   // Momentum is finished when the velocity is below a certain threshold and
   // the offset is within the boundaries.
-  return vxDone && vyDone && inLeft && inRight && inTop && inBottom
+  return (
+    Math.abs(velocityX) < MIN_VELOCITY &&
+    Math.abs(velocityY) < MIN_VELOCITY &&
+    inBoundsX &&
+    inBoundsY
+  )
 }
 
 export function applyScaleMomentum(
