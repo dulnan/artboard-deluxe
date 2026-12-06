@@ -27,8 +27,23 @@ const artboard = createArtboard(canvas, [mouse(), wheel()])
 // The size of the "virtual" artboard.
 artboard.setArtboardSize(800, 600)
 
+let rafId = null
+
+function schedule() {
+  if (rafId === null) {
+    rafId = window.requestAnimationFrame(loop)
+  }
+}
+
 function loop(time) {
-  const { offset, scale, artboardSize } = artboard.loop(time)
+  rafId = null
+  const { offset, scale, artboardSize, changed } = artboard.loop(time)
+
+  // Nothing changed: stop until the artboard requests the next frame.
+  if (!changed) {
+    return
+  }
+
   const ctx = canvas.getContext('2d')
 
   // Clear canvas.
@@ -48,11 +63,16 @@ function loop(time) {
   // The offset is always unscaled, so we can keep it like this.
   ctx.fillRect(offset.x, offset.y, width, height)
 
-  window.requestAnimationFrame(loop)
+  schedule()
 }
 
-window.requestAnimationFrame(loop)
+// Restart the loop when the artboard requests a frame.
+artboard.onRequestFrame(schedule)
+schedule()
 ```
+
+When something you draw changes without the artboard knowing (e.g. an image
+finished loading), call `artboard.requestFrame()` to draw it.
 
 ## Infinite Mode
 
@@ -66,7 +86,9 @@ to alter the anchor point of the virtual world.
 
 ## As a Plugin
 
-You may also implement your drawing logic as a plugin.
+You may also implement your drawing logic as a plugin. With the
+[raf()](/plugins/raf) plugin, `loop()` is only called when something changed;
+call `artboard.requestFrame()` when your drawing changes on its own.
 
 ::: code-group
 

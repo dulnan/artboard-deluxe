@@ -8,6 +8,9 @@ export function pluginOptions<T extends object>(
   // Caches computed results by callback reference
   const computedCache = new Map<(opts: T) => unknown, { value: unknown }>()
 
+  // Callbacks called after an option was changed.
+  const changeListeners = new Set<() => void>()
+
   function get<K extends keyof T>(key: K, defaultValue?: T[K]): T[K] {
     const v = options ? options[key] : undefined
     if (v === undefined && defaultValue !== undefined) {
@@ -68,6 +71,14 @@ export function pluginOptions<T extends object>(
     computedCache.forEach((cacheEntry, callback) => {
       cacheEntry.value = callback(options)
     })
+    changeListeners.forEach((callback) => callback())
+  }
+
+  function onChange(callback: () => void): () => void {
+    changeListeners.add(callback)
+    return () => {
+      changeListeners.delete(callback)
+    }
   }
 
   function set<K extends keyof T>(key: K, value: T[K]): void {
@@ -109,5 +120,6 @@ export function pluginOptions<T extends object>(
     setAll,
     setMultiple,
     computed,
+    onChange,
   }
 }

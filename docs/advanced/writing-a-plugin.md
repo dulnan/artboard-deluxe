@@ -195,6 +195,12 @@ Called in a requestAnimationFrame callback. The method receives a single
 argument `ctx` that contains the state of the artboard at the time of the
 animation frame. This is where you can update the DOM.
 
+The [raf()](/plugins/raf) plugin only loops while something changes, so `loop()`
+is not called on every frame. If your plugin changes what it renders outside of
+the artboard state (e.g. a CSS class or an image that loaded), call
+`artboard.requestFrame()`. If it animates on its own, call
+`artboard.requestFrame()` on every frame while the animation runs.
+
 ### destroy()
 
 Called when the plugin is destroyed. Allows you to remove event listeners or

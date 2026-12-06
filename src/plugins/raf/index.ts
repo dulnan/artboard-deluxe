@@ -2,6 +2,9 @@ import { defineArtboardPlugin } from '../defineArtboardPlugin'
 
 /**
  * Registers a requestAnimationFrame callback for the artboard.
+ *
+ * The loop stops while nothing changes and starts again when the artboard
+ * requests a frame.
  */
 export const raf = defineArtboardPlugin<{
   /**
@@ -16,31 +19,51 @@ export const raf = defineArtboardPlugin<{
   fps?: number
 }>(function (artboard, options) {
   let rafId: number | null = null
+  let destroyed = false
   const fpsInterval = options.computed((opts) =>
     opts?.fps ? 1000 / opts.fps : 0,
   )
   let lastTime = 0
 
-  function loop(currentTime: number) {
-    const interval = fpsInterval.value
-    if (interval) {
-      if (currentTime - lastTime >= interval) {
-        lastTime = currentTime - ((currentTime - lastTime) % interval)
-        artboard.loop(currentTime)
-      }
-    } else {
-      artboard.loop(currentTime)
+  function schedule() {
+    if (destroyed || rafId !== null) {
+      return
     }
     rafId = window.requestAnimationFrame(loop)
   }
 
-  function destroy() {
-    if (rafId) {
-      window.cancelAnimationFrame(rafId)
+  function loop(currentTime: number) {
+    rafId = null
+    const interval = fpsInterval.value
+    if (interval) {
+      if (currentTime - lastTime < interval) {
+        // Too early for the capped frame rate: try again next frame.
+        schedule()
+        return
+      }
+      lastTime = currentTime - ((currentTime - lastTime) % interval)
+    }
+
+    const ctx = artboard.loop(currentTime)
+
+    // Keep looping only while something changes.
+    if (ctx.changed) {
+      schedule()
     }
   }
 
-  rafId = window.requestAnimationFrame(loop)
+  const unsubscribe = artboard.onRequestFrame(schedule)
+
+  function destroy() {
+    destroyed = true
+    unsubscribe()
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId)
+      rafId = null
+    }
+  }
+
+  schedule()
 
   return {
     options,

@@ -114,6 +114,14 @@ export type ArtboardPluginOptions<T extends object> = {
    * If any option is changed (via set or setAll), the cache is cleared.
    */
   computed<R>(callback: (options: T) => R): { value: R }
+
+  /**
+   * Register a callback that is called after an option was changed (via set,
+   * setAll or setMultiple).
+   *
+   * @returns A function that removes the callback.
+   */
+  onChange(callback: () => void): () => void
 }
 
 export type ArtboardPluginInit<O extends object, R extends object = object> = (
@@ -464,6 +472,18 @@ export type ArtboardLoopContext = {
    * When manually calling `artboard.loop()` this will be the same value you pass as the argument to the loop method.
    */
   currentTime: number
+
+  /**
+   * Whether this frame needs to be rendered.
+   *
+   * True when the state of the artboard changed since the previous loop (e.g.
+   * the offset, scale, size or options), or while an animation or momentum is
+   * running, including the frame it ends on.
+   *
+   * When false, nothing changed and the loop may stop until the next
+   * `artboard.onRequestFrame()` callback.
+   */
+  changed: boolean
 }
 
 /**
@@ -643,6 +663,9 @@ export type Artboard = {
    * The method returns a snapshot of the state at the time of the animation
    * frame. For the best experience you should use these values as the
    * "source of truth", for example when using a canvas for rendering.
+   *
+   * The returned `changed` property tells whether anything changed in this
+   * frame. To stop your loop while nothing changes, see `onRequestFrame()`.
    *
    * @example
    * ```typescript
@@ -934,6 +957,50 @@ export type Artboard = {
    * Without the plugin (e.g. when using a canvas) it's expected to set the size manually.
    */
   setArtboardSize(width: number, height: number): void
+
+  /**
+   * Request that the next frame calls `artboard.loop()`.
+   *
+   * The artboard calls this itself whenever its state changes. Call it when
+   * something the artboard reads lazily has changed, e.g. a size object passed
+   * as the target of the sticky plugin that was mutated in place, or from a
+   * plugin that animates on its own on every frame while it animates.
+   */
+  requestFrame(): void
+
+  /**
+   * Register a callback that is called whenever a frame is requested.
+   *
+   * Use this to restart your own animation loop after it went idle. The
+   * callback may be called several times before the next frame and must not
+   * call `artboard.loop()` synchronously.
+   *
+   * @example
+   * ```typescript
+   * let rafId: number | null = null
+   *
+   * function schedule() {
+   *   if (rafId === null) {
+   *     rafId = window.requestAnimationFrame(loop)
+   *   }
+   * }
+   *
+   * function loop(time: number) {
+   *   rafId = null
+   *   const ctx = artboard.loop(time)
+   *   if (ctx.changed) {
+   *     draw(ctx)
+   *     schedule()
+   *   }
+   * }
+   *
+   * artboard.onRequestFrame(schedule)
+   * schedule()
+   * ```
+   *
+   * @returns A function that removes the callback.
+   */
+  onRequestFrame(callback: () => void): () => void
 
   /**
    * Observe the size of the given element.

@@ -94,7 +94,10 @@ export function createMockArtboard(overrides?: Partial<Artboard>): Artboard {
       offset: { x: 0, y: 0 },
       boundaries: { xMin: -500, xMax: 500, yMin: -500, yMax: 500 },
       currentTime: 0,
+      changed: true,
     })),
+    requestFrame: vi.fn(),
+    onRequestFrame: vi.fn(() => vi.fn()),
     observeSizeChange: vi.fn(() => ({ unobserve: vi.fn() })),
 
     // Options
@@ -127,6 +130,7 @@ export function createLoopContext(
     offset: { x: 100, y: 200 },
     boundaries: { xMin: -500, xMax: 500, yMin: -500, yMax: 500 },
     currentTime: 0,
+    changed: true,
     ...overrides,
   }
 }

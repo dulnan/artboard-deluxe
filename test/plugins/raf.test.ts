@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { raf } from '~/plugins/raf'
 import {
+  createLoopContext,
   createMockArtboard,
   initPlugin,
   type TestPluginInstance,
@@ -93,6 +94,93 @@ describe('raf plugin', () => {
       rafCallback!(48)
 
       expect(artboard.loop).toHaveBeenCalledTimes(3)
+    })
+  })
+
+  describe('idle', () => {
+    let changed: boolean
+    let wake: (() => void) | null
+    let unsubscribe: ReturnType<typeof vi.fn>
+
+    beforeEach(() => {
+      changed = true
+      wake = null
+      unsubscribe = vi.fn()
+      artboard = createMockArtboard({
+        loop: vi.fn((currentTime: number) =>
+          createLoopContext({ currentTime, changed }),
+        ),
+        onRequestFrame: vi.fn((callback: () => void) => {
+          wake = callback
+          return unsubscribe
+        }),
+      })
+    })
+
+    it('stops scheduling frames when nothing changed', () => {
+      plugin = initPlugin(raf(), artboard)
+      changed = false
+
+      rafCallback!(16)
+      expect(artboard.loop).toHaveBeenCalledTimes(1)
+      expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1)
+    })
+
+    it('schedules a frame again when the artboard requests one', () => {
+      plugin = initPlugin(raf(), artboard)
+      changed = false
+      rafCallback!(16)
+
+      wake!()
+      expect(window.requestAnimationFrame).toHaveBeenCalledTimes(2)
+
+      rafCallback!(1000)
+      expect(artboard.loop).toHaveBeenLastCalledWith(1000)
+    })
+
+    it('schedules only one frame for several requests', () => {
+      plugin = initPlugin(raf(), artboard)
+
+      wake!()
+      wake!()
+      expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps waiting for the next allowed frame with the fps cap', () => {
+      plugin = initPlugin(raf({ fps: 30 }), artboard)
+      changed = false
+
+      rafCallback!(34)
+      expect(artboard.loop).toHaveBeenCalledTimes(1)
+
+      // A request arrives 6ms later: the frame is skipped, but not dropped.
+      wake!()
+      rafCallback!(40)
+      expect(artboard.loop).toHaveBeenCalledTimes(1)
+      expect(window.requestAnimationFrame).toHaveBeenCalledTimes(3)
+
+      rafCallback!(68)
+      expect(artboard.loop).toHaveBeenCalledTimes(2)
+    })
+
+    it('unsubscribes and schedules no frame after destroy', () => {
+      plugin = initPlugin(raf(), artboard)
+      plugin.destroy()
+
+      expect(unsubscribe).toHaveBeenCalledOnce()
+      wake!()
+      expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1)
+    })
+
+    it('schedules no frame when destroyed during the loop', () => {
+      plugin = initPlugin(raf(), artboard)
+      vi.mocked(artboard.loop).mockImplementationOnce((currentTime) => {
+        plugin.destroy()
+        return createLoopContext({ currentTime, changed: true })
+      })
+
+      rafCallback!(16)
+      expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1)
     })
   })
 })

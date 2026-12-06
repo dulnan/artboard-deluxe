@@ -55,6 +55,21 @@ When the size changes, the state of the artboard is recalculated. If the new
 state results in an invalid offset it will be adjusted to the nearest possible
 value that lies within the boundaries.
 
+## Rendering on Demand
+
+`artboard.loop()` returns a context with a `changed` property. It is `true` when
+the state of the artboard changed since the previous loop (offset, scale, sizes,
+options) or while an animation or momentum is running.
+
+Whenever its state changes, the artboard requests a frame. Register a callback
+with `artboard.onRequestFrame()` to restart your loop after it stopped. The
+[raf()](/plugins/raf) plugin does this already: it stops requesting animation
+frames while nothing changes.
+
+If something the artboard reads lazily changes (for example a size object passed
+to the [sticky()](/plugins/sticky) plugin that you mutate), call
+`artboard.requestFrame()` yourself.
+
 ## Nested Artboards
 
 While it is technically possible to nest multiple artboards within each other,

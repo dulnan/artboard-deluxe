@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { pluginOptions } from '~/helpers/pluginOptions'
 
 type TestOptions = {
@@ -140,6 +140,43 @@ describe('pluginOptions', () => {
 
       opts.setMultiple({ count: 42 })
       expect(derived.value).toBe('hello-42')
+    })
+  })
+
+  describe('onChange', () => {
+    it('calls the callback after set, setAll and setMultiple', () => {
+      const opts = pluginOptions<TestOptions>({ name: 'hello' })
+      const callback = vi.fn()
+      opts.onChange(callback)
+
+      opts.set('name', 'a')
+      opts.setAll({ name: 'b' })
+      opts.setMultiple({ count: 1 })
+
+      expect(callback).toHaveBeenCalledTimes(3)
+    })
+
+    it('calls the callback after computed values are updated', () => {
+      const opts = pluginOptions<TestOptions>({ count: 1 })
+      const derived = opts.computed((o) => (o.count ?? 0) * 2)
+      let valueInCallback = 0
+      opts.onChange(() => {
+        valueInCallback = derived.value
+      })
+
+      opts.set('count', 5)
+      expect(valueInCallback).toBe(10)
+    })
+
+    it('stops calling the callback after unsubscribing', () => {
+      const opts = pluginOptions<TestOptions>({ name: 'hello' })
+      const callback = vi.fn()
+      const unsubscribe = opts.onChange(callback)
+
+      unsubscribe()
+      opts.set('name', 'a')
+
+      expect(callback).not.toHaveBeenCalled()
     })
   })
 })

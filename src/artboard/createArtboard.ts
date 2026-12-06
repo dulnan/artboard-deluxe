@@ -52,10 +52,22 @@ export function createArtboard(
    */
   initOptions: ArtboardOptions = {},
 ): Artboard {
+  /** Whether a frame was requested since the last loop. */
+  let frameRequested = true
+
+  /** Whether loop() is currently running. */
+  let inLoop = false
+
+  /** Whether the previous loop reported a change. */
+  let prevChanged = true
+
+  /** Callbacks called when a frame is requested. */
+  const frameListeners = new Set<() => void>()
+
   /**
    * The options manager.
    */
-  const options = createOptions(initOptions)
+  const options = createOptions(initOptions, requestFrame)
 
   /**
    * The artboard state.
@@ -91,6 +103,12 @@ export function createArtboard(
   /** Plugins. */
   let plugins: ArtboardPluginInstance[] = []
 
+  /** Unsubscribe functions for the option changes of each plugin. */
+  const pluginOptionSubscriptions = new Map<
+    ArtboardPluginInstance,
+    () => void
+  >()
+
   let lastRootRectUpdate = 0
 
   function handleResize(entries: ResizeObserverEntry[]) {
@@ -101,7 +119,7 @@ export function createArtboard(
         }
         const size = entry.contentBoxSize[0]
         if (!size) {
-          return
+          continue
         }
 
         state.rootSize.width = size.inlineSize
@@ -113,6 +131,37 @@ export function createArtboard(
         }
       }
     }
+    requestFrame()
+  }
+
+  function requestFrame() {
+    frameRequested = true
+
+    // Listeners are notified once after the loop if a frame is requested
+    // during the loop.
+    if (inLoop) {
+      return
+    }
+
+    frameListeners.forEach((callback) => callback())
+  }
+
+  function onRequestFrame(callback: () => void): () => void {
+    // Wrap the callback so that the same function can be registered twice.
+    const listener = () => callback()
+    frameListeners.add(listener)
+    return () => {
+      frameListeners.delete(listener)
+    }
+  }
+
+  /** Whether an animation or momentum is running. */
+  function isActive(): boolean {
+    return (
+      !!state.animation ||
+      state.interaction === 'momentum' ||
+      state.interaction === 'momentumScaling'
+    )
   }
 
   const sizeObserverMap = new WeakMap<
@@ -202,6 +251,12 @@ export function createArtboard(
       }
     })
 
+    // Stop listening to option changes of plugins.
+    pluginOptionSubscriptions.forEach((unsubscribe) => unsubscribe())
+    pluginOptionSubscriptions.clear()
+
+    frameListeners.clear()
+
     // Remove resize observer.
     resizeObserver.disconnect()
   }
@@ -231,8 +286,38 @@ export function createArtboard(
   }
 
   function loop(currentTime: number): ArtboardLoopContext {
+    inLoop = true
+    let ctx: ArtboardLoopContext
+    try {
+      ctx = runLoop(currentTime)
+    } finally {
+      // Reset even if a plugin throws, so that later requests are not lost.
+      inLoop = false
+    }
+
+    // Notify listeners about frames requested during the loop.
+    if (frameRequested) {
+      frameListeners.forEach((callback) => callback())
+    }
+
+    return ctx
+  }
+
+  function runLoop(currentTime: number): ArtboardLoopContext {
+    const wasRequested = frameRequested
+    frameRequested = false
+    const wasActive = isActive()
+
     if (!state.lastLoopTimestamp) {
       state.lastLoopTimestamp = currentTime
+    } else if (!prevChanged) {
+      // The loop may have been idle: measure the first frame of a momentum
+      // started since then as one nominal frame. Otherwise the momentum is
+      // cancelled because too much time passed since the last loop.
+      state.lastLoopTimestamp = Math.max(
+        state.lastLoopTimestamp,
+        currentTime - 1000 / 60,
+      )
     }
 
     const boundaries = getBoundaries()
@@ -274,6 +359,7 @@ export function createArtboard(
       scale: state.scale,
       boundaries,
       currentTime,
+      changed: wasRequested || wasActive || isActive(),
     }
 
     for (let i = 0; i < plugins.length; i++) {
@@ -284,6 +370,7 @@ export function createArtboard(
     }
 
     state.lastLoopTimestamp = currentTime
+    prevChanged = ctx.changed
 
     return ctx
   }
@@ -331,6 +418,7 @@ export function createArtboard(
     }
     state.momentum = null
     state.scaleVelocity = null
+    requestFrame()
   }
 
   /** Get the native size of the artboard. */
@@ -563,14 +651,15 @@ export function createArtboard(
   function setScale(newScale: number, immediate?: boolean) {
     if (immediate) {
       state.scale = constrainScale(newScale)
-      return
+    } else {
+      state.scale = dampenRelative(
+        newScale,
+        options.minScale,
+        options.maxScale,
+        0.9,
+      )
     }
-    state.scale = dampenRelative(
-      newScale,
-      options.minScale,
-      options.maxScale,
-      0.9,
-    )
+    requestFrame()
   }
 
   function zoomIn(delta = 10) {
@@ -597,21 +686,21 @@ export function createArtboard(
       const limited = limitOffset(x, y, boundaries)
       state.offset.x = limited.x
       state.offset.y = limited.y
-      return
+    } else {
+      state.offset.x = dampenRelative(
+        x,
+        boundaries.xMin,
+        boundaries.xMax,
+        options.springDamping,
+      )
+      state.offset.y = dampenRelative(
+        y,
+        boundaries.yMin,
+        boundaries.yMax,
+        options.springDamping,
+      )
     }
-
-    state.offset.x = dampenRelative(
-      x,
-      boundaries.xMin,
-      boundaries.xMax,
-      options.springDamping,
-    )
-    state.offset.y = dampenRelative(
-      y,
-      boundaries.yMin,
-      boundaries.yMax,
-      options.springDamping,
-    )
+    requestFrame()
   }
 
   /** Cancel the current animation. */
@@ -887,6 +976,7 @@ export function createArtboard(
     }
     state.artboardSize.width = width
     state.artboardSize.height = height
+    requestFrame()
   }
 
   function getRootElement(): HTMLElement {
@@ -915,6 +1005,7 @@ export function createArtboard(
     }
 
     state.interaction = targetInteraction
+    requestFrame()
   }
 
   function getMomentum(): Momentum | null {
@@ -953,6 +1044,8 @@ export function createArtboard(
     if (import.meta.dev) {
       console.log('setMomentum', state.momentum)
     }
+
+    requestFrame()
   }
 
   function getTouchDirection() {
@@ -972,6 +1065,7 @@ export function createArtboard(
       state.momentum = null
       setInteraction('none')
       animateToBoundary()
+      requestFrame()
       return
     }
 
@@ -1016,6 +1110,7 @@ export function createArtboard(
         scale,
       }
     }
+    requestFrame()
   }
 
   function getScaleTarget() {
@@ -1124,6 +1219,8 @@ export function createArtboard(
     setScaleTarget,
     calculateScaleAroundPoint,
     getScaleTarget,
+    requestFrame,
+    onRequestFrame,
   }
 
   function addPlugin<
@@ -1135,6 +1232,15 @@ export function createArtboard(
   >(plugin: T): ReturnType {
     const pluginInstance = plugin.init(artboard, plugin.options)
     plugins.push(pluginInstance)
+
+    // Run a loop when the options of the plugin change.
+    pluginOptionSubscriptions.set(
+      pluginInstance,
+      plugin.options.onChange(() => requestFrame()),
+    )
+
+    // Run a loop so that the new plugin can render.
+    requestFrame()
     return pluginInstance as ReturnType
   }
 
@@ -1142,6 +1248,8 @@ export function createArtboard(
     if (plugin.destroy) {
       plugin.destroy()
     }
+    pluginOptionSubscriptions.get(plugin)?.()
+    pluginOptionSubscriptions.delete(plugin)
     plugins = plugins.filter((v) => v !== plugin)
   }
 

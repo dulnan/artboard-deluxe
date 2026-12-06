@@ -7,7 +7,7 @@ type OptionsState = {
   overscrollBounds: Edge
 }
 
-function createOptions(initOptions?: ArtboardOptions) {
+function createOptions(initOptions?: ArtboardOptions, onChange?: () => void) {
   const state: OptionsState = {
     options: initOptions || {},
     overscrollBounds: {
@@ -29,6 +29,7 @@ function createOptions(initOptions?: ArtboardOptions) {
       state.options = {}
     }
     calculateOverscrollBounds()
+    onChange?.()
   }
 
   function set<T extends keyof ArtboardOptions>(
@@ -39,6 +40,7 @@ function createOptions(initOptions?: ArtboardOptions) {
     if (key === 'overscrollBounds') {
       calculateOverscrollBounds()
     }
+    onChange?.()
   }
 
   calculateOverscrollBounds()
